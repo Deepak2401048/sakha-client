@@ -355,6 +355,106 @@ class AgentClient extends BaseClient {
     return files;
   }
 
+  async createImageSearchDescription(latestMessage) {
+    if (!latestMessage?.image_urls?.length) {
+      return '';
+    }
+
+    const fallbackModel = process.env.IMAGE_VISION_FALLBACK_MODEL?.trim();
+    const fallbackEndpoint = process.env.IMAGE_VISION_FALLBACK_ENDPOINT?.trim();
+    const fallbackProvider = process.env.IMAGE_VISION_FALLBACK_PROVIDER?.trim();
+    const originalModel = this.model;
+    const originalAgentModel = this.options?.agent?.model_parameters?.model;
+    const originalEndpoint = this.options?.endpoint;
+    const originalProvider = this.options?.agent?.provider;
+    const currentModel = originalAgentModel ?? originalModel;
+
+    const visionPromptMessage = {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: 'Describe this image in 1-2 short sentences for semantic retrieval search.',
+        },
+        ...latestMessage.image_urls,
+      ],
+    };
+
+    const extractText = (completion) => {
+      const textParts = (completion || [])
+        .filter((part) => part?.type === ContentTypes.TEXT && part?.text)
+        .map((part) => part.text);
+      return textParts.join(' ').trim();
+    };
+
+    const isVisionCapabilityError = (error) => {
+      const message = (error?.message || '').toLowerCase();
+      return /(vision|image|multimodal|unsupported|not supported|image_url)/.test(message);
+    };
+
+    const runWithModel = async (modelName, { endpoint, provider } = {}) => {
+      if (endpoint) {
+        this.options.endpoint = endpoint;
+      }
+      if (provider && this.options?.agent) {
+        this.options.agent.provider = provider;
+      }
+      if (modelName) {
+        this.model = modelName;
+        if (this.options?.agent?.model_parameters) {
+          this.options.agent.model_parameters.model = modelName;
+        }
+      }
+      const { completion } = await this.sendCompletion([visionPromptMessage], {});
+      return extractText(completion);
+    };
+
+    try {
+      try {
+        const description = await runWithModel(currentModel);
+        if (description) {
+          return description;
+        }
+      } catch (error) {
+        if (!fallbackModel || fallbackModel === currentModel || !isVisionCapabilityError(error)) {
+          logger.warn('[AgentClient] Failed to generate image description for retrieval', error);
+          return '';
+        }
+        logger.warn(
+          `[AgentClient] Primary model "${currentModel}" failed for vision; retrying with fallback model "${fallbackModel}".`,
+        );
+      }
+
+      if (!fallbackModel || fallbackModel === currentModel) {
+        return '';
+      }
+
+      try {
+        const fallbackDescription = await runWithModel(fallbackModel, {
+          endpoint: fallbackEndpoint,
+          provider: fallbackProvider,
+        });
+        return fallbackDescription || '';
+      } catch (fallbackError) {
+        const fallbackTarget = fallbackEndpoint ? ` on endpoint "${fallbackEndpoint}"` : '';
+        logger.warn(
+          `[AgentClient] Fallback vision model "${fallbackModel}"${fallbackTarget} also failed for retrieval description.`,
+          fallbackError,
+        );
+        return '';
+      }
+    } finally {
+      this.model = originalModel;
+      this.options.endpoint = originalEndpoint;
+      if (this.options?.agent) {
+        this.options.agent.provider = originalProvider;
+      }
+      if (this.options?.agent?.model_parameters) {
+        this.options.agent.model_parameters.model = originalAgentModel;
+      }
+    }
+  }
+
   async buildMessages(
     messages,
     parentMessageId,
@@ -399,11 +499,45 @@ class AgentClient extends BaseClient {
     }
 
     /** Note: Bedrock uses legacy RAG API handling */
-    if (this.message_file_map && !isAgentsEndpoint(this.options.endpoint)) {
-      this.contextHandlers = createContextHandlers(
-        this.options.req,
-        orderedMessages[orderedMessages.length - 1].text,
-      );
+    if (!isAgentsEndpoint(this.options.endpoint)) {
+      const latestMessage = orderedMessages[orderedMessages.length - 1];
+      let searchQuery = latestMessage?.text ?? '';
+
+      if (latestMessage?.image_urls?.length) {
+        const imageDescription = await this.createImageSearchDescription(latestMessage);
+        if (imageDescription) {
+          searchQuery = `${searchQuery}\nImage description: ${imageDescription}`.trim();
+        }
+      }
+
+      this.contextHandlers = createContextHandlers(this.options.req, latestMessage?.text ?? '', {
+        searchQuery,
+      });
+
+      // Prime retrieval with conversation-level embedded files so vector search runs before LLM response.
+      const conversationId = this.conversationId ?? this.options.req?.body?.conversationId;
+      if (this.contextHandlers && conversationId) {
+        try {
+          const convoFileIds = (await getConvoFiles(conversationId)) ?? [];
+          if (convoFileIds.length) {
+            const convoFiles =
+              (await db.getFiles(
+                {
+                  file_id: { $in: convoFileIds },
+                  embedded: true,
+                },
+                null,
+                { text: 0 },
+              )) ?? [];
+
+            for (const file of convoFiles) {
+              this.contextHandlers.processFile(file);
+            }
+          }
+        } catch (error) {
+          logger.warn('[AgentClient] Failed to prime conversation files for retrieval context', error);
+        }
+      }
     }
 
     const formattedMessages = orderedMessages.map((message, i) => {

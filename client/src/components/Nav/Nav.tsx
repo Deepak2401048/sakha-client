@@ -96,7 +96,7 @@ const Nav = memo(
       useConversationsInfiniteQuery(
         {
           tags: tags.length === 0 ? undefined : tags,
-          search: search.debouncedQuery || undefined,
+          search: undefined,
         },
         {
           enabled: isAuthenticated,

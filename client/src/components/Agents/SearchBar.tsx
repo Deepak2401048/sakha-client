@@ -77,7 +77,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ value, onSearch, className = '' }
         aria-label={localize('com_agents_search_aria')}
         aria-describedby="search-instructions search-results-count"
         autoComplete="off"
-        spellCheck="false"
+        spellCheck="true"
       />
 
       <div className="absolute inset-y-0 left-0 flex items-center pl-4" aria-hidden="true">

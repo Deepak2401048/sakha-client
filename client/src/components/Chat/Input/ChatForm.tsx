@@ -18,6 +18,7 @@ import {
   useQueryParams,
   useSubmitMessage,
   useFocusChatEffect,
+  useGrammarCheck,
 } from '~/hooks';
 import { mainTextareaId, BadgeItem } from '~/common';
 import AttachFileChat from './Files/AttachFileChat';
@@ -162,6 +163,38 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
 
   const textValue = useWatch({ control: methods.control, name: 'text' });
 
+  const grammarMatches = useGrammarCheck(textValue, textAreaRef);
+  const overlayRef = useRef<HTMLDivElement>(null);
+
+  const renderTextWithSquiggles = useCallback((text: string, matches: { offset: number, length: number, message: string }[]) => {
+    if (!matches || matches.length === 0) return text;
+    const elements: React.ReactNode[] = [];
+    let lastIndex = 0;
+    
+    // Sort matches by offset to ensure proper slicing
+    const sortedMatches = [...matches].sort((a, b) => a.offset - b.offset);
+
+    for (const match of sortedMatches) {
+      if (match.offset > lastIndex) {
+        elements.push(<span key={`t-${lastIndex}`}>{text.substring(lastIndex, match.offset)}</span>);
+      }
+      elements.push(
+        <span 
+          key={`m-${match.offset}`} 
+          className="underline decoration-red-500 decoration-wavy underline-offset-4 bg-red-500/10 cursor-help" 
+          title={match.message}
+        >
+          {text.substring(match.offset, match.offset + match.length)}
+        </span>
+      );
+      lastIndex = match.offset + match.length;
+    }
+    if (lastIndex < text.length) {
+      elements.push(<span key={`t-${lastIndex}`}>{text.substring(lastIndex)}</span>);
+    }
+    return elements;
+  }, []);
+
   useEffect(() => {
     if (textAreaRef.current) {
       const style = window.getComputedStyle(textAreaRef.current);
@@ -259,6 +292,16 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
             {endpoint && (
               <div className={cn('flex', isRTL ? 'flex-row-reverse' : 'flex-row')}>
                 <div className="relative flex-1">
+                  <div
+                    ref={overlayRef}
+                    aria-hidden="true"
+                    className={cn(
+                      baseClasses,
+                      'absolute inset-0 pointer-events-none break-words whitespace-pre-wrap !text-transparent overflow-hidden'
+                    )}
+                  >
+                    {renderTextWithSquiggles(textValue || '', grammarMatches)}
+                  </div>
                   <TextareaAutosize
                     {...registerProps}
                     ref={(e) => {
@@ -282,12 +325,18 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
                     }}
                     onBlur={setIsTextAreaFocused.bind(null, false)}
                     aria-label={localize('com_ui_message_input')}
+                    spellCheck={true}
                     onClick={handleFocusOrClick}
+                    onScroll={(e) => {
+                      if (overlayRef.current) {
+                        overlayRef.current.scrollTop = e.currentTarget.scrollTop;
+                      }
+                    }}
                     style={{ height: 44, overflowY: 'auto' }}
                     className={cn(
                       baseClasses,
                       removeFocusRings,
-                      'scrollbar-hover transition-[max-height] duration-200 disabled:cursor-not-allowed',
+                      'scrollbar-hover transition-[max-height] duration-200 disabled:cursor-not-allowed relative z-10 !bg-transparent text-text-primary',
                     )}
                   />
                   {isCollapsed && (

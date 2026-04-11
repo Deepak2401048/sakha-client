@@ -1,8 +1,10 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
 import { useWatch } from 'react-hook-form';
-import { TextareaAutosize } from '@librechat/client';
+import { Sparkles } from 'lucide-react';
+import { TextareaAutosize, TooltipAnchor } from '@librechat/client';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import { Constants, isAssistantsEndpoint, isAgentsEndpoint } from 'librechat-data-provider';
+import { getAllContentText } from '~/utils';
 import {
   useChatContext,
   useChatFormContext,
@@ -74,6 +76,7 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
     filesLoading,
     newConversation,
     handleStopGenerating,
+    getMessages,
   } = useChatContext();
   const {
     generateConversation,
@@ -221,6 +224,36 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
     setIsEditingBadges(false);
     setBackupBadges([]);
   }, [backupBadges, setBadges, setIsEditingBadges]);
+
+  const chatMessages = getMessages() ?? [];
+  const chatText = chatMessages
+    .map((message) => {
+      const content = getAllContentText(message);
+      if (!content.trim()) {
+        return '';
+      }
+
+      const sender = message.sender ?? (message.isCreatedByUser ? 'You' : 'Assistant');
+      return `${sender}: ${content}`;
+    })
+    .filter(Boolean)
+    .join('\n\n');
+
+  const handleSummarizeClick = useCallback(() => {
+    const currentText = methods.getValues('text').trim();
+    const summarySource = currentText || chatText;
+    if (!summarySource) {
+      return;
+    }
+
+    const promptText = currentText
+      ? `Please provide a concise summary of the text below, focusing on key takeaways and action items:\n\n${currentText}`
+      : `Please provide a concise summary of the full conversation below, focusing on key takeaways and action items:\n\n${chatText}`;
+
+    submitMessage({ text: promptText });
+  }, [methods, submitMessage, chatText]);
+
+  const canSummarize = !disableInputs && !isNotAppendable && (textValue.trim().length > 0 || chatText.length > 0);
 
   const isMoreThanThreeRows = visualRowCount > 3;
 
@@ -389,6 +422,25 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
                   isSubmitting={isSubmitting}
                 />
               )}
+              <div className={`${isRTL ? 'ml-2' : 'mr-2'}`}>
+                <TooltipAnchor
+                  description="Click to Summerise"
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Click to Summerise"
+                      disabled={!canSummarize}
+                      className={cn(
+                        'rounded-full bg-surface-tertiary p-1.5 text-text-primary transition-all duration-200 hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-40',
+                        disableInputs || isNotAppendable || !textValue.trim().length ? 'opacity-40' : '',
+                      )}
+                      onClick={handleSummarizeClick}
+                    >
+                      <Sparkles size={20} />
+                    </button>
+                  }
+                />
+              </div>
               <div className={`${isRTL ? 'ml-2' : 'mr-2'}`}>
                 {isSubmitting && showStopButton ? (
                   <StopButton stop={handleStopGenerating} setShowStopButton={setShowStopButton} />

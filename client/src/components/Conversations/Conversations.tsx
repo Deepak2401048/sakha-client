@@ -177,8 +177,8 @@ const Conversations: FC<ConversationsProps> = ({
     !search.query && (isFavoritesLoading || favorites.length > 0 || showAgentMarketplace);
 
   const filteredConversations = useMemo(
-    () => rawConversations.filter(Boolean) as TConversation[],
-    [rawConversations],
+    () => rawConversations.filter(Boolean).filter((convo) => convo.title.toLowerCase().includes(search.query.toLowerCase())) as TConversation[],
+    [rawConversations, search.query],
   );
 
   const groupedConversations = useMemo(

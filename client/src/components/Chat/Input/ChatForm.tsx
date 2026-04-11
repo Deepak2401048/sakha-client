@@ -325,7 +325,7 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
                     }}
                     onBlur={setIsTextAreaFocused.bind(null, false)}
                     aria-label={localize('com_ui_message_input')}
-                    spellCheck={true}
+                    spellCheck={false}
                     onClick={handleFocusOrClick}
                     onScroll={(e) => {
                       if (overlayRef.current) {

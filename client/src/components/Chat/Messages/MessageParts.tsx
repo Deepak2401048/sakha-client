@@ -107,12 +107,7 @@ export default function Message(props: TMessageProps) {
           <div
             id={messageId ?? ''}
             aria-label={getMessageAriaLabel(message, localize)}
-            className={cn(
-              baseClasses.common,
-              baseClasses.chat,
-              'message-render',
-              isCreatedByUser ? 'justify-end flex-row-reverse' : 'justify-start',
-            )}
+            className={cn(baseClasses.common, baseClasses.chat, 'message-render')}
           >
             {!hasParallelContent && (
               <div className="relative flex flex-shrink-0 flex-col items-center">
@@ -125,9 +120,7 @@ export default function Message(props: TMessageProps) {
               className={cn(
                 'relative flex flex-col',
                 hasParallelContent ? 'w-full' : 'w-11/12',
-                isCreatedByUser
-                  ? 'user-turn self-end items-end text-right'
-                  : 'agent-turn self-start items-start text-left',
+                isCreatedByUser ? 'user-turn' : 'agent-turn',
               )}
             >
               {!hasParallelContent && (
